@@ -31,6 +31,7 @@ The bug notebook will be available at `http://localhost:8090`.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `4000` | Backend server port |
+| `BUG_DB_PATH` | `data/bugs.json` (next to `server.js`) | Path of the JSON data file |
 
 Data is persisted in a Docker volume (`bugs-data`).
 
@@ -39,8 +40,11 @@ Data is persisted in a Docker volume (`bugs-data`).
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/bugs` | List all bugs |
-| `POST` | `/bugs` | Create a bug |
-| `PUT` | `/bugs/:id` | Update a bug |
+| `POST` | `/bugs` | Create a bug (`409` if the id already exists) |
+| `PUT` | `/bugs/:id` | Merge fields into a bug (`comments` is ignored; `404` if unknown) |
+| `POST` | `/bugs/:id/comments` | Append a comment and return the updated bug (`404` if unknown) |
+
+The frontend reaches these through the Nginx proxy under `/api` (e.g. `/api/bugs`).
 
 ## License
 
