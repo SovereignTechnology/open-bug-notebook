@@ -30,6 +30,16 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(data),
         });
+        if (!res.ok) throw new Error("update failed: " + res.status);
+        return res.json();
+      },
+      async addComment(id, comment) {
+        const res = await fetch(API + "/" + id + "/comments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(comment),
+        });
+        if (!res.ok) throw new Error("comment failed: " + res.status);
         return res.json();
       },
     };
@@ -250,26 +260,27 @@ function BugNotebook() {
     setSaving(false);
   };
 
+  const replaceBug = (bug) => {
+    setBugs((prev) => prev.map((b) => (b.id === bug.id ? bug : b)));
+  };
+
   const updateStatus = async (id, newStatus) => {
-    const updated = bugs.map((b) => b.id === id ? { ...b, status: newStatus } : b);
-    setBugs(updated);
-    const bug = updated.find((b) => b.id === id);
-    if (bug) await saveBug(bug);
+    try {
+      replaceBug(await window.bugsAPI.update(id, { status: newStatus }));
+    } catch (e) {
+      alert("Failed to update status.");
+    }
   };
 
   const addComment = async (id) => {
     if (!commentText.trim() && commentImages.length === 0) return;
     const comment = { author: myName, text: commentText.trim(), images: commentImages, ts: Date.now() };
-    const updated = bugs.map((b) =>
-      b.id === id ? { ...b, comments: [...(b.comments || []), comment] } : b
-    );
-    setBugs(updated);
-    setCommentText("");
-    setCommentImages([]);
-    const bug = updated.find((b) => b.id === id);
-    if (bug) {
-      try { await saveBug(bug); }
-      catch (e) { alert("Failed to save comment. Screenshots may be too large."); }
+    try {
+      replaceBug(await window.bugsAPI.addComment(id, comment));
+      setCommentText("");
+      setCommentImages([]);
+    } catch (e) {
+      alert("Failed to save comment. Screenshots may be too large.");
     }
   };
 

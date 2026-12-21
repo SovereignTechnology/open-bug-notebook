@@ -2,7 +2,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
-const DB_PATH = path.join(__dirname, "data", "bugs.json");
+const DB_PATH = process.env.BUG_DB_PATH || path.join(__dirname, "data", "bugs.json");
 const PORT = process.env.PORT || 4000;
 
 function readDB() {
@@ -51,6 +51,7 @@ const server = http.createServer(async (req, res) => {
       const bug = await parseBody(req);
       if (!bug.id || !bug.title) return json(res, 400, { error: "id and title required" });
       const db = readDB();
+      if (db[bug.id]) return json(res, 409, { error: "bug already exists" });
       db[bug.id] = bug;
       writeDB(db);
       return json(res, 201, bug);
@@ -59,10 +60,30 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  const commentsMatch = p.match(/^\/bugs\/([^/]+)\/comments$/);
+  if (req.method === "POST" && commentsMatch) {
+    const id = commentsMatch[1];
+    try {
+      const comment = await parseBody(req);
+      if (!comment || typeof comment !== "object" || Array.isArray(comment)) {
+        return json(res, 400, { error: "comment object required" });
+      }
+      const db = readDB();
+      if (!db[id]) return json(res, 404, { error: "not found" });
+      db[id].comments = [...(db[id].comments || []), comment];
+      writeDB(db);
+      return json(res, 201, db[id]);
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
   if (req.method === "PUT" && p.startsWith("/bugs/")) {
     const id = p.slice(6);
     try {
-      const update = await parseBody(req);
+      // Comments are only appended via POST /bugs/:id/comments, so a stale
+      // client can never overwrite them here.
+      const { comments, ...update } = await parseBody(req);
       const db = readDB();
       if (!db[id]) return json(res, 404, { error: "not found" });
       db[id] = { ...db[id], ...update, id };
