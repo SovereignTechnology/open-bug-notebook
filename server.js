@@ -5,11 +5,13 @@ const path = require("path");
 const DB_PATH = process.env.BUG_DB_PATH || path.join(__dirname, "data", "bugs.json");
 const PORT = process.env.PORT || 4000;
 
+// Bug ids come from the URL and the request body: keep the map prototype-free so an
+// id like "__proto__" or "constructor" can never reach Object.prototype.
 function readDB() {
   try {
-    return JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
+    return Object.assign(Object.create(null), JSON.parse(fs.readFileSync(DB_PATH, "utf8")));
   } catch {
-    return {};
+    return Object.create(null);
   }
 }
 

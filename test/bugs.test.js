@@ -123,3 +123,19 @@ test("re-POSTing an existing id returns 409 and does not overwrite", async () =>
   assert.equal(stored.title, "Bug dup1");
   assert.equal(stored.comments.length, 1);
 });
+
+test("__proto__ and constructor ids cannot reach Object.prototype", async () => {
+  const polluted = await request("POST", "/bugs/__proto__/comments", { author: "X", text: "polluted", ts: 1 });
+  assert.equal(polluted.status, 404);
+  const junk = await request("PUT", "/bugs/constructor", { title: "junk" });
+  assert.equal(junk.status, 404);
+
+  const { comments, ...noComments } = makeBug("clean1");
+  assert.equal((await request("POST", "/bugs", noComments)).status, 201);
+  assert.equal((await request("POST", "/bugs/clean1/comments", { author: "A", text: "mine", ts: 2 })).status, 201);
+
+  const list = await request("GET", "/bugs");
+  const stored = list.body.find((x) => x.id === "clean1");
+  assert.deepEqual(stored.comments.map((c) => c.text), ["mine"]);
+  assert.equal(list.body.some((x) => x.id === "constructor"), false);
+});
