@@ -11,10 +11,16 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script>
     const API = "/api/bugs";
+    async function readJSON(res) {
+      if (res.ok) return res.json();
+      const body = await res.json().catch(() => null); // error pages may be HTML (nginx 413)
+      const detail = body?.error || res.statusText;
+      throw new Error(detail ? `${res.status}: ${detail}` : `HTTP ${res.status}`);
+    }
     window.bugsAPI = {
       async list() {
         const res = await fetch(API);
-        return res.json();
+        return readJSON(res);
       },
       async save(bug) {
         const res = await fetch(API, {
@@ -22,7 +28,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(bug),
         });
-        return res.json();
+        return readJSON(res);
       },
       async update(id, data) {
         const res = await fetch(API + "/" + id, {
@@ -30,8 +36,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(data),
         });
-        if (!res.ok) throw new Error("update failed: " + res.status);
-        return res.json();
+        return readJSON(res);
       },
       async addComment(id, comment) {
         const res = await fetch(API + "/" + id + "/comments", {
@@ -39,8 +44,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(comment),
         });
-        if (!res.ok) throw new Error("comment failed: " + res.status);
-        return res.json();
+        return readJSON(res);
       },
     };
   </script>
@@ -142,6 +146,7 @@ function ImagePreview({ src, onRemove }) {
 function BugNotebook() {
   const [bugs, setBugs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [myName, setMyName] = useState("");
   const [nameSet, setNameSet] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -158,8 +163,11 @@ function BugNotebook() {
     try {
       const loaded = await window.bugsAPI.list();
       setBugs(loaded);
+      setLoadFailed(false);
     } catch (e) {
       console.error("Load error:", e);
+      setLoadFailed(true);
+      alert(`Failed to load bugs (${e.message}).`);
     }
     setLoading(false);
   }, []);
@@ -255,7 +263,7 @@ function BugNotebook() {
       setForm({ title: "", description: "", severity: "major", steps: "", images: [] });
       setShowForm(false);
     } catch (e) {
-      alert("Failed to save. If images are too large, try fewer or smaller screenshots.");
+      alert(`Failed to save (${e.message}). If images are too large, try fewer or smaller screenshots.`);
     }
     setSaving(false);
   };
@@ -268,7 +276,7 @@ function BugNotebook() {
     try {
       replaceBug(await window.bugsAPI.update(id, { status: newStatus }));
     } catch (e) {
-      alert("Failed to update status.");
+      alert(`Failed to update status (${e.message}).`);
     }
   };
 
@@ -280,7 +288,7 @@ function BugNotebook() {
       setCommentText("");
       setCommentImages([]);
     } catch (e) {
-      alert("Failed to save comment. Screenshots may be too large.");
+      alert(`Failed to save comment (${e.message}). Screenshots may be too large.`);
     }
   };
 
@@ -471,7 +479,7 @@ function BugNotebook() {
         ) : filtered.length === 0 ? (
           <div className="text-center py-16">
             <div className="text-zinc-600 text-sm">
-              {bugs.length === 0 ? "No bugs reported yet. Be the first!" : "No bugs match this filter."}
+              {bugs.length > 0 ? "No bugs match this filter." : loadFailed ? "Could not load bugs. Use refresh to try again." : "No bugs reported yet. Be the first!"}
             </div>
           </div>
         ) : (
