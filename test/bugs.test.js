@@ -69,6 +69,50 @@ after(() => {
   if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
+test("a bug title survives a UTF-8 character split across request chunks", async (t) => {
+  const bug = { ...makeBug("split-utf8"), title: "José" };
+  const payload = Buffer.from(JSON.stringify(bug));
+  const split = payload.indexOf(Buffer.from("é")) + 1;
+  const chunks = [payload.subarray(0, split), payload.subarray(split)].map((chunk) =>
+    Buffer.concat([Buffer.from(`${chunk.length.toString(16)}\r\n`), chunk, Buffer.from("\r\n")]),
+  );
+  const { hostname, port, host } = new URL(base);
+  const socket = net.createConnection({ host: hostname, port: Number(port) });
+  t.after(() => socket.destroy());
+
+  const response = await new Promise((resolve, reject) => {
+    let raw = "";
+    socket.setNoDelay(true);
+    socket.setEncoding("utf8");
+    socket.setTimeout(5000, () => socket.destroy(new Error("timed out waiting for the POST response")));
+    socket.on("error", reject);
+    socket.on("data", (text) => { raw += text; });
+    socket.on("end", () => resolve(raw));
+    socket.on("connect", () => {
+      const headers = [
+        "POST /bugs HTTP/1.1",
+        `Host: ${host}`,
+        "Content-Type: application/json",
+        "Transfer-Encoding: chunked",
+        "Connection: close",
+        "",
+        "",
+      ].join("\r\n");
+      socket.write(Buffer.concat([Buffer.from(headers), chunks[0]]));
+      const second = setTimeout(() => {
+        socket.write(Buffer.concat([chunks[1], Buffer.from("0\r\n\r\n")]));
+      }, 50);
+      socket.once("close", () => clearTimeout(second));
+    });
+  });
+
+  assert.match(response, /^HTTP\/1\.1 201 /);
+  const list = await request("GET", "/bugs");
+  assert.equal(list.status, 200);
+  const stored = list.body.find((entry) => entry.id === bug.id);
+  assert.equal(stored?.title, bug.title, "Stored title must preserve the split UTF-8 character");
+});
+
 test("a comment appended via the comments endpoint survives a stale status PUT", async () => {
   const created = await request("POST", "/bugs", makeBug("stale1"));
   assert.equal(created.status, 201);

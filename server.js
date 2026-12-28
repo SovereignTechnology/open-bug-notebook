@@ -22,6 +22,7 @@ function writeDB(data) {
 
 function parseBody(req) {
   return new Promise((resolve, reject) => {
+    req.setEncoding("utf8");
     let body = "";
     req.on("data", (c) => {
       body += c;
