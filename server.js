@@ -10,14 +10,26 @@ const PORT = process.env.PORT || 4000;
 function readDB() {
   try {
     return Object.assign(Object.create(null), JSON.parse(fs.readFileSync(DB_PATH, "utf8")));
-  } catch {
-    return Object.create(null);
+  } catch (err) {
+    if (err.code === "ENOENT") return Object.create(null);
+    err.storage = true; // tells sendError this is not bad input
+    throw err;
   }
 }
 
 function writeDB(data) {
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  fs.writeFileSync(DB_PATH, JSON.stringify(data));
+  const body = JSON.stringify(data);
+  const tmp = DB_PATH + ".tmp";
+  try {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+    // Rename is atomic, so a crash mid-save never leaves a half-written DB_PATH.
+    fs.writeFileSync(tmp, body);
+    fs.renameSync(tmp, DB_PATH);
+  } catch (err) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* report the original error */ }
+    err.storage = true;
+    throw err;
+  }
 }
 
 function parseBody(req) {
@@ -38,14 +50,25 @@ function json(res, code, data) {
   res.end(JSON.stringify(data));
 }
 
+function sendError(res, err) {
+  if (!err.storage) return json(res, 400, { error: err.message });
+  console.error("storage error:", err);
+  return json(res, 500, { error: "storage error" });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const p = url.pathname;
 
   if (req.method === "GET" && p === "/bugs") {
-    const db = readDB();
-    const bugs = Object.values(db).sort((a, b) => b.created - a.created);
-    return json(res, 200, bugs);
+    try {
+      const db = readDB();
+      const bugs = Object.values(db).sort((a, b) => b.created - a.created);
+      return json(res, 200, bugs);
+    } catch (e) {
+      e.storage = true; // GET takes no input, so any failure comes from the stored data
+      return sendError(res, e);
+    }
   }
 
   if (req.method === "POST" && p === "/bugs") {
@@ -58,7 +81,7 @@ const server = http.createServer(async (req, res) => {
       writeDB(db);
       return json(res, 201, bug);
     } catch (e) {
-      return json(res, 400, { error: e.message });
+      return sendError(res, e);
     }
   }
 
@@ -76,7 +99,7 @@ const server = http.createServer(async (req, res) => {
       writeDB(db);
       return json(res, 201, db[id]);
     } catch (e) {
-      return json(res, 400, { error: e.message });
+      return sendError(res, e);
     }
   }
 
@@ -92,7 +115,7 @@ const server = http.createServer(async (req, res) => {
       writeDB(db);
       return json(res, 200, db[id]);
     } catch (e) {
-      return json(res, 400, { error: e.message });
+      return sendError(res, e);
     }
   }
 

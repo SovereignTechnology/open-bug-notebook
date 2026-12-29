@@ -139,3 +139,44 @@ test("__proto__ and constructor ids cannot reach Object.prototype", async () => 
   assert.deepEqual(stored.comments.map((c) => c.text), ["mine"]);
   assert.equal(list.body.some((x) => x.id === "constructor"), false);
 });
+
+test("an unparsable bugs.json answers 500 on every route and is left untouched", async () => {
+  const dbPath = path.join(tmpDir, "bugs.json");
+  const broken = Buffer.from('{"a":');
+  fs.writeFileSync(dbPath, broken);
+  try {
+    for (const [method, p, body] of [
+      ["GET", "/bugs"],
+      ["POST", "/bugs", makeBug("lost1")],
+      ["POST", "/bugs/a/comments", { author: "A", text: "hi", ts: 1 }],
+      ["PUT", "/bugs/a", { status: "fixed" }],
+    ]) {
+      const res = await request(method, p, body);
+      assert.equal(res.status, 500, `${method} ${p}`);
+      assert.deepEqual(res.body, { error: "storage error" });
+      assert.deepEqual(fs.readFileSync(dbPath), broken);
+    }
+    // Bad input is still the client's fault.
+    assert.equal((await request("POST", "/bugs", {})).status, 400);
+  } finally {
+    fs.rmSync(dbPath, { force: true });
+  }
+});
+
+test("with no bugs.json, GET returns [] and POST creates the file", async () => {
+  const dbPath = path.join(tmpDir, "bugs.json");
+  fs.rmSync(dbPath, { force: true });
+
+  const list = await request("GET", "/bugs");
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body, []);
+  assert.equal(fs.existsSync(dbPath), false);
+
+  assert.equal((await request("POST", "/bugs", makeBug("first1"))).status, 201);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(dbPath, "utf8"))), ["first1"]);
+});
+
+test("a save leaves only bugs.json in the directory", async () => {
+  assert.equal((await request("POST", "/bugs", makeBug("tidy1"))).status, 201);
+  assert.deepEqual(fs.readdirSync(tmpDir), ["bugs.json"]);
+});
